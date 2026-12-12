@@ -33,6 +33,46 @@ public sealed class JsonExportTests
         Assert.Equal(500, mesh.GetProperty("boundingBox").GetProperty("max")[0].GetDouble());
     }
 
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(false, 0L)]
+    [InlineData(true, null)]
+    [InlineData(true, 0L)]
+    public void Json_AfterReopeningCache_DistinguishesUnknownSourceSizeFromZero(bool native, long? sourceSize)
+    {
+        var root = new NwcNode { Id = 0, Name = "Model", Class = "Model" };
+        var owner = new NwcNode { Id = 1, Name = "Triangle", Class = "Leaf" };
+        root.Children.Add(owner);
+        var mesh = new NwcMesh
+        {
+            Id = 1,
+            Node = owner,
+            Vertices = [Vector3d.Zero, new(1, 0, 0), new(0, 1, 0)],
+            Indices = [0, 1, 2],
+        };
+        var document = NwcDocument.Create(
+            fileInfo: new() { LengthUnit = NwcLengthUnit.Feet, SourceByteSize = sourceSize },
+            meshes: [mesh], rootNode: root);
+
+        using var cache = new MemoryStream();
+        if (native)
+            NwcWriter.WriteNative(document, cache);
+        else
+            document.Save(cache);
+        cache.Position = 0;
+
+        var reopened = NwcDocument.Open(cache);
+        using var output = new MemoryStream();
+        reopened.SaveJson(output);
+        output.Position = 0;
+        using var json = JsonDocument.Parse(output);
+        var file = json.RootElement.GetProperty("file");
+        Assert.Equal(sourceSize.HasValue, file.TryGetProperty("sourceByteSize", out var size));
+        if (sourceSize.HasValue)
+            Assert.Equal(sourceSize.Value, size.GetInt64());
+        Assert.Equal(sourceSize, reopened.FileInfo.SourceByteSize);
+    }
+
     [Fact]
     public void Json_AssemblyReportsUnitsPerModelAndOmitsUnknownMetadata()
     {
