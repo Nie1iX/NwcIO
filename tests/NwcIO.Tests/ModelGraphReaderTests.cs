@@ -481,6 +481,33 @@ public class ModelGraphReaderTests
         Assert.Equal(name, streamed.RootNode!.Name);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Open_LocalUnixFilenameWithBackslash_KeepsItInDocumentAndAssemblyNames(bool asynchronous)
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        const string name = @"North\Tower.rev3";
+        var bytes = SyntheticNwcFile.Build(null, null, [FormatVectors.R1], [120]);
+        var directory = Directory.CreateTempSubdirectory("nwcio-name-");
+        string path = Path.Combine(directory.FullName, name + ".nwc");
+        try
+        {
+            await File.WriteAllBytesAsync(path, bytes);
+            var withTree = asynchronous ? await NwcDocument.OpenAsync(path) : NwcDocument.Open(path);
+            Assert.Equal(name, withTree.RootNode!.Name);
+
+            var options = new NwcReaderOptions { BuildSceneTree = false };
+            var withoutTree = asynchronous ? await NwcDocument.OpenAsync(path, options) : NwcDocument.Open(path, options);
+            Assert.Equal(name, Assert.Single(NwcAssembly.Create("Fed", withoutTree).RootNode.Children).Name);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void Open_PrefixedDirectoryNames_OpensLikeCache()
     {
